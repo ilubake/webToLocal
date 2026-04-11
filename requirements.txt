@@ -1,0 +1,5 @@
+# Web Agent Local File Bridge - 依赖包
+# 运行主程序无需额外依赖（使用Python标准库）
+# 以下依赖仅用于运行测试套件
+
+requests>=2.28.0
