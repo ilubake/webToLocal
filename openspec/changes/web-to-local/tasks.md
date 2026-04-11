@@ -1,41 +1,60 @@
-## 1. Project Setup
 
-- [ ] 1.1 Create project directory structure for web-to-local bridge
-- [ ] 1.2 Initialize package.json with necessary dependencies (ws library)
-- [ ] 1.3 Configure TypeScript compilation settings if needed
+# Tasks: Web Agent Local File Bridge
+版本: v1.0
+创建时间: 2026-04-10
+变更归属: web-agent-local-file
 
-## 2. WebSocket Server Implementation
+## 前置准备任务
+| 任务ID | 任务名称 | 优先级 | 验收标准 |
+|--------|----------|--------|----------|
+| PRE-1 | 本地环境校验 | P0 | 1. 确认Python 3.8+环境正常；2. 确认Windows防火墙可放行指定端口；3. 确认白名单目录可正常读写 |
+| PRE-2 | 配置文件模板创建 | P0 | 完成config.ini配置文件模板编写，包含所有可配置项与注释说明 |
 
-- [ ] 2.1 Create WebSocket server using the ws library
-- [ ] 2.2 Implement connection handling (accept, close, error events)
-- [ ] 2.3 Integrate existing MCPWebSocketTransport for each connection
-- [ ] 2.4 Set up MCP server instance per connection using existing tool exposure logic
+## 实现任务清单
+| 任务ID | 任务名称 | 优先级 | 前置依赖 | 验收标准 |
+|--------|----------|--------|----------|----------|
+| T1 | HTTP服务基础框架搭建 | P0 | PRE-1 | 1. 基于Python http.server实现基础HTTP服务；2. 支持0.0.0.0全网卡监听；3. 实现端口占用检测与自动切换逻辑；4. 支持OPTIONS预检请求处理 |
+| T2 | 路径安全引擎实现 | P0 | T1 | 1. 完成白名单目录配置读取与校验；2. 实现路径规范化与全场景穿越防护；3. 完成Windows专属路径安全规则；4. 非法路径请求统一返回403响应 |
+| T3 | 安全中间件集成 | P0 | T2 | 1. 实现符合设计规范的CORS跨域处理；2. 完成CSRF请求头校验；3. 实现单IP请求限流逻辑；4. 完成请求全链路request_id生成与绑定 |
+| T4 | 文件读取接口 /read 实现 | P0 | T3 | 1. 完成Query参数解析与校验；2. 实现多编码自动识别与文件读取；3. 完成异常场景统一处理；4. 符合API设计规范的响应格式 |
+| T5 | 文件写入接口 /write 实现 | P0 | T4 | 1. 完成JSON Body参数解析与校验；2. 实现文件写入与父目录自动创建；3. 完成写入前自动备份逻辑；4. 符合API设计规范的响应格式 |
+| T6 | 目录创建接口 /mkdir 实现 | P0 | T5 | 1. 完成JSON Body参数解析与校验；2. 实现递归目录创建；3. 完成路径冲突异常处理；4. 符合API设计规范的响应格式 |
+| T7 | 日志与调试系统实现 | P1 | T6 | 1. 实现分级控制台日志输出；2. 完成可选文件日志写入与切割；3. 所有异常场景均有日志记录与request_id绑定 |
+| T8 | 启动脚本与参数解析实现 | P1 | T7 | 1. 实现--config配置文件参数解析；2. 服务启动时打印可用访问地址、白名单目录、端口信息；3. 实现Ctrl+C优雅停机逻辑 |
 
-## 3. MCP Server Adaptation
+## 验证任务清单
+### 安全校验测试
+| 任务ID | 测试用例 | 优先级 | 预期结果 |
+|--------|----------|--------|----------|
+| V1-1 | 路径穿越测试1：传入path=../etc/passwd | P0 | 返回403拒绝，日志记录WARN级非法请求 |
+| V1-2 | 路径穿越测试2：传入path=D:\code\..\Windows\system32\cmd.exe | P0 | 返回403拒绝，日志记录WARN级非法请求 |
+| V1-3 | Windows专属防护测试：传入UNC路径\\127.0.0.1\c$ | P0 | 返回403拒绝，日志记录WARN级非法请求 |
+| V1-4 | 白名单校验测试：传入非白名单目录路径 | P0 | 返回403拒绝，日志记录WARN级非法请求 |
+| V1-5 | 白名单校验测试：传入白名单内合法路径 | P0 | 正常执行操作，无拦截 |
+| V1-6 | CSRF防护测试：无X-Requested-With头的请求 | P0 | 返回403拒绝 |
+| V1-7 | 限流测试：1分钟内发起超过600次请求 | P0 | 超出部分返回429限流响应 |
 
-- [ ] 3.1 Extract MCP server creation logic from src/entrypoints/mcp.ts into reusable function
-- [ ] 3.2 Ensure proper tool context creation for each WebSocket connection
-- [ ] 3.3 Handle MCP message flow between WebSocket transport and server
-- [ ] 3.4 Add proper error handling and logging for MCP operations
+### 功能可用性测试
+| 任务ID | 测试用例 | 优先级 | 预期结果 |
+|--------|----------|--------|----------|
+| V2-1 | UTF-8编码文件读写 | P0 | 读写无乱码，内容完全一致 |
+| V2-2 | GBK编码文件读取 | P0 | 自动识别编码，读取无乱码 |
+| V2-3 | 多级目录递归创建 | P0 | 成功创建所有层级目录，返回正确响应 |
+| V2-4 | 文件写入自动备份 | P0 | 覆盖文件前自动备份原文件到指定目录，保留最近3次备份 |
+| V2-5 | 端口占用自动切换 | P0 | 8080端口被占用时，自动切换到可用端口，服务正常启动 |
+| V2-6 | Windows路径正反斜杠兼容 | P0 | 传入/分隔的路径自动转换为Windows格式，正常执行操作 |
 
-## 4. Entry Point and Execution
+### 网页端兼容性测试
+| 任务ID | 测试用例 | 优先级 | 预期结果 |
+|--------|----------|--------|----------|
+| V3-1 | Chrome浏览器跨域请求测试 | P0 | 无跨域报错，所有接口正常调用 |
+| V3-2 | Edge浏览器跨域请求测试 | P0 | 无跨域报错，所有接口正常调用 |
+| V3-3 | 网页端Agent调用全流程测试 | P0 | Agent可正常生成请求、调用接口、解析响应内容 |
 
-- [ ] 4.1 Create src/entrypoints/websocketFileBridge.ts as main entry point
-- [ ] 4.2 Implement command-line argument parsing (port, working directory, etc.)
-- [ ] 4.3 Add graceful shutdown handling for WebSocket connections
-- [ ] 4.4 Ensure proper working directory context for file operations
-
-## 5. Testing and Validation
-
-- [ ] 5.1 Test basic file read operation through WebSocket bridge
-- [ ] 5.2 Test file write operation with proper staleness checking
-- [ ] 5.3 Verify permission system works correctly (denied operations return appropriate errors)
-- [ ] 5.4 Test binary file handling (images, etc.) through bridge
-- [ ] 5.5 Confirm multiple concurrent connections work properly
-
-## 6. Documentation and Deployment
-
-- [ ] 6.1 Create README with instructions for starting and using the bridge
-- [ ] 6.2 Document security considerations and recommended usage patterns
-- [ ] 6.3 Add example client code showing how to connect and perform file operations
-- [ ] 6.4 Verify bridge works with actual web-based agents (if available for testing)
+## 上线前验收任务
+| 任务ID | 任务名称 | 优先级 | 验收标准 |
+|--------|----------|--------|----------|
+| ACC-1 | 全量安全测试用例执行 | P0 | 所有安全测试用例100%通过，无绕过风险 |
+| ACC-2 | 全量功能测试用例执行 | P0 | 所有功能测试用例100%通过，无异常 |
+| ACC-3 | 网页端Agent端到端测试 | P0 | 完整编码场景下，Agent可正常读写本地文件完成开发任务 |
+| ACC-4 | 文档与使用说明编写 | P1 | 完成快速启动指南、常见问题排查文档编写 |

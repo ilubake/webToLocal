@@ -1,45 +1,49 @@
-## ADDED Requirements
 
-### Requirement: WebSocket MCP Server for Remote File Access
-The system SHALL provide a WebSocket-enabled MCP server that exposes Claude Code's file operation tools to remote clients.
+## Core Components
+### 1. HTTP Server
+- 监听地址：`0.0.0.0` (支持内网IPv4访问)
+- 端口：自定义默认端口（8080）
+- 内置CORS中间件：兼容所有网页端跨域请求
+- 无第三方依赖，原生标准库实现
 
-#### Scenario: WebSocket Server Startup
-- **WHEN** the WebSocket file bridge service is started
-- **THEN** the system SHALL listen for incoming WebSocket connections on the configured port
-- **AND** for each connection, the system SHALL create an MCP server instance with WebSocketTransport
-- **AND** the system SHALL expose all available MCP tools through the connection
+### 2. Path Security Engine
+- 白名单目录：用户指定的编码工作目录
+- 路径校验：强制规范化路径，拦截 `../` 等穿越攻击
+- 权限控制：只读/读写可配置，禁止访问系统目录
 
-#### Scenario: File Read Operation
-- **WHEN** a remote client sends a valid MCP tools/call request for FileRead via WebSocket
-- **AND** the request includes a valid file path within permitted directories
-- **THEN** the system SHALL execute the FileRead tool with the provided parameters
-- **AND** the system SHALL return the tool result to the client via WebSocket
-- **AND** the system SHALL apply all existing FileReadTool permission checks and security validations
+### 3. File Operation Service
+- 支持格式：所有文本类编码文件
+- 编码支持：UTF-8, GBK, GB2312, ASCII
+- 操作类型：读取文件、写入文件、创建文件夹
+- 异常处理：文件不存在、权限不足、路径非法统一返回结构化错误
 
-#### Scenario: File Write Operation
-- **WHEN** a remote client sends a valid MCP tools/call request for FileWrite via WebSocket
-- **AND** the request includes a valid file path and content
-- **AND** the file has been read previously (staleness check passes)
-- **THEN** the system SHALL execute the FileWrite tool with the provided parameters
-- **AND** the system SHALL return the tool result to the client via WebSocket
-- **AND** the system SHALL apply all existing FileWriteTool permission checks and security validations
+## API Interface Design
+### Base URL
+`http://192.168.10.162:8080`
 
-#### Scenario: File Edit Operation
-- **WHEN** a remote client sends a valid MCP tools/call request for FileEdit via WebSocket
-- **AND** the request includes valid file path, old string, and new string
-- **AND** the file has been read previously (staleness check passes)
-- **THEN** the system SHALL execute the FileEdit tool with the provided parameters
-- **AND** the system SHALL return the tool result to the client via WebSocket
-- **AND** the system SHALL apply all existing FileEditTool permission checks and security validations
+### Endpoints
+1. **GET /read**
+   - 参数：`path` (文件相对/绝对路径)
+   - 功能：读取文件内容
+   - 返回：文件内容 + 状态码
 
-#### Scenario: Tool Permission Enforcement
-- **WHEN** a remote client attempts to invoke any MCP tool via WebSocket
-- **AND** the tool invocation would violate the user's permission settings
-- **THEN** the system SHALL reject the tool call with an appropriate error message
-- **AND** the system SHALL NOT perform the requested operation
-- **AND** the error SHALL be returned to the client via WebSocket
+2. **POST /write**
+   - 参数：`path`, `content`
+   - 功能：覆盖/创建文件并写入内容
+   - 返回：操作结果
 
-#### Scenario: Unsupported Tool Handling
-- **WHEN** a remote client requests an MCP tool that is not available or not enabled
-- **THEN** the system SHALL return an error indicating the tool was not found
-- **AND** the system SHALL NOT execute any operation
+3. **POST /mkdir**
+   - 参数：`path`
+   - 功能：创建文件夹（递归）
+   - 返回：操作结果
+
+## Security Design
+- 网络边界：仅内网访问，无公网端口映射
+- 路径防护：绝对路径校验，仅允许白名单目录
+- 跨域安全：CORS放行浏览器请求，无敏感权限泄露
+- 最小权限：以当前用户权限运行，不提升系统权限
+
+## Network Design
+- 首选地址：`192.168.10.162` (本地内网IPv4)
+- 监听：`0.0.0.0:8080` 全网卡监听
+- 防火墙：自动放行本地端口，无外部访问风险

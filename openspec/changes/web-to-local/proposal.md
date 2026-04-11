@@ -1,25 +1,64 @@
-## Why
+# Proposal: Web Agent Local File Bridge
+版本: v1.0
+创建时间: 2026-04-10
+变更归属: web-agent-local-file
 
-Web-based Claude agents (such as those in chat interfaces like qianwen or deepseek) cannot directly access the local filesystem due to browser security restrictions. This prevents them from performing useful file operations like reading project files, writing code, or modifying configuration. We need a secure bridge that enables these remote agents to safely interact with the local filesystem on behalf of the user.
+## Summary
+构建一个**零依赖、单脚本、开箱即用**的本地HTTP轻量服务器，实现网页端AI Agent与本地文件系统的安全可控交互，彻底解决DeepSeek/通义千问/豆包/ChatGPT等网页版大模型无法直接读写本地编码文件的核心痛点。
 
-## What Changes
+## Background
+- 用户日常使用主流网页端AI Agent进行编码开发工作，浏览器安全沙箱严格限制了本地文件系统的直接访问
+- 现有方案要么依赖复杂的客户端安装、要么存在公网暴露风险、要么无法适配多平台网页端Agent
+- 核心诉求为「快速准确落地、严格安全边界、全网页端兼容、编码场景全覆盖」
 
-- Create a WebSocket-enabled MCP server that exposes Claude Code's file operation tools (FileRead, FileWrite, FileEdit, etc.) to remote clients
-- Implement a standalone WebSocket server that can be started independently of the main Claude Code application
-- Leverage existing MCP infrastructure and tool permission systems to maintain security
-- Provide a simple JSON-based protocol over WebSocket for common file operations
+## Prerequisites
+- OpenSpec CLI >= 1.1.1
+- 运行环境：Windows 10/11（适配用户本地内网环境）
+- 运行时：Python 3.8+（原生标准库实现，零第三方依赖）
+- 权限要求：本地用户权限（无需管理员，仅需防火墙放行指定端口）
 
-## Capabilities
+## Goals
+1. 实现网页端Agent对本地文件的核心操作：读文件、写文件、递归创建文件夹
+2. 严格白名单安全控制，仅允许访问用户指定的编码工作目录，无系统级越权风险
+3. 原生兼容浏览器环境，自动解决跨域限制，适配所有主流网页端Agent
+4. 全覆盖编码场景文件格式，支持UTF-8/GBK/GB2312等主流编码，无读写乱码
+5. 纯内网IPv4运行，无公网暴露风险，一键启动、零配置门槛
 
-### New Capabilities
-- `remote-file-access`: Provides secure file system access for web-based agents via WebSocket bridge, enabling read/write/edit operations on local files through the existing MCP tool framework
+## Scope
+### In Scope
+- 本地轻量HTTP单脚本服务器（Python原生标准库实现，零依赖）
+- 3个核心业务接口：文件读取、文件写入、文件夹创建
+- 白名单路径校验引擎 + 全场景路径穿越防护（含Windows专属规则）
+- 网页端专属安全CORS配置，兼容所有浏览器跨域场景
+- 文本文件多编码兼容处理，适配编码开发全场景
+- 内网IPv4监听（适配用户本地地址192.168.10.162）
+- 基础安全兜底：请求限流、CSRF防护、文件写入备份机制
 
-### Modified Capabilities
-- None
+### Out of Scope
+- 公网部署、端口映射、外网访问支持
+- IPv6链路本地地址兼容（优先使用稳定的IPv4内网地址）
+- 二进制文件、超过100MB的超大文件支持
+- 系统级文件操作、权限提升、多用户管理
+- 复杂鉴权体系、可视化管理界面
 
-## Impact
+## Success Criteria
+1. 功能可用性：网页端Agent可无跨域报错调用所有核心接口，兼容Chrome/Edge/Firefox主流浏览器
+2. 编码兼容性：白名单目录内的UTF-8/GBK/GB2312编码文件读写无乱码，递归创建目录功能正常
+3. 安全性：100%拦截`../`等路径穿越攻击、Windows专属路径绕过风险，非白名单目录访问全部拒绝
+4. 易用性：服务单脚本启动，无第三方依赖安装，Windows环境下一键运行，1分钟内完成部署
+5. 稳定性：Agent高频调用无崩溃、无磁盘IO异常，端口占用时可自动切换备用端口
 
-- Adds new entrypoint for WebSocket MCP server (`src/entrypoints/websocketFileBridge.ts`)
-- Modifies existing MCP server to optionally support WebSocket transport (if choosing integrated approach)
-- Uses existing file operation tools and their permission systems, so no changes needed to core file logic
-- Introduces new WebSocket dependency (ws library) for the bridge service
+## Risks & Mitigations
+| 风险场景 | 影响等级 | 缓解措施 |
+|----------|----------|----------|
+| 默认8080端口被占用，服务启动失败 | 中 | 服务启动时自动检测端口占用，自动切换至8081-8090区间的可用端口 |
+| 不同网页端Agent的Origin不统一，跨域拦截 | 高 | CORS配置优先放行网页端常见Origin（null/localhost系列），拒绝非预期来源 |
+| 内网IPv4地址变动，Agent调用失败 | 中 | 服务启动时打印当前可用的所有内网IP地址，支持0.0.0.0全网卡监听 |
+| Agent生成的Windows路径格式不兼容（/与\混用） | 中 | 服务内置路径自动规范化逻辑，自动适配正反斜杠、大小写路径 |
+| Agent误操作覆盖核心代码文件 | 高 | 文件写入前自动备份原文件至临时目录，保留最近3次备份，支持回滚 |
+
+## Constraints
+- 技术栈：Python原生标准库实现，零第三方依赖，保证快速准确落地
+- 安全底线：仅允许访问用户显式指定的白名单目录，禁止任何系统目录访问
+- 运行环境：优先适配Windows本地主机+内网IPv4环境
+- 适配场景：仅面向代码、配置、文档等文本类编码开发场景
