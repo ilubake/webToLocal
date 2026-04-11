@@ -3,7 +3,8 @@
     "allow": [
       "Bash(openspec status:*)",
       "Bash(openspec instructions apply:*)",
-      "Bash(python:*)"
+      "Bash(python:*)",
+      "Bash(openspec list:*)"
     ]
   }
 }
