@@ -2,8 +2,9 @@
 # -*- coding: utf-8 -*-
 """
 Web Agent Local File Bridge
-版本: v1.0
+版本: v2.0
 功能: 为网页端AI Agent提供本地文件系统访问能力
+新增: 文件搜索、目录列表、文件删除、文件信息查询功能
 """
 
 import sys
@@ -17,6 +18,7 @@ import shutil
 import tempfile
 import time
 import re
+import fnmatch
 from datetime import datetime
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -648,6 +650,12 @@ class FileBridgeHandler(BaseHTTPRequestHandler):
 
         if parsed_path.path == '/read':
             self._handle_read_request(parsed_path.query)
+        elif parsed_path.path == '/search':
+            self._handle_search_request(parsed_path.query)
+        elif parsed_path.path == '/list':
+            self._handle_list_request(parsed_path.query)
+        elif parsed_path.path == '/info':
+            self._handle_info_request(parsed_path.query)
         elif parsed_path.path == '/health':
             self._send_json_response(0, "服务正常", {'status': 'ok'})
         else:
@@ -676,6 +684,8 @@ class FileBridgeHandler(BaseHTTPRequestHandler):
             self._handle_write_request(body)
         elif parsed_path.path == '/mkdir':
             self._handle_mkdir_request(body)
+        elif parsed_path.path == '/delete':
+            self._handle_delete_request(body)
         else:
             self._send_json_response(404, "接口不存在", None, 404)
 
@@ -850,6 +860,309 @@ class FileBridgeHandler(BaseHTTPRequestHandler):
 
         self._send_json_response(0, "目录创建成功", data, 200)
 
+    def _handle_search_request(self, query_string):
+        """处理文件搜索请求"""
+        # 解析查询参数
+        params = parse_qs(query_string)
+        path = params.get('path', [''])[0]
+        name_pattern = params.get('name_pattern', [''])[0]
+        extension = params.get('extension', [''])[0]
+        content_pattern = params.get('content_pattern', [''])[0]
+        limit = int(params.get('limit', ['100'])[0])
+
+        # 验证路径
+        is_valid, abs_path, error_msg = self._validate_and_get_path(path)
+        if not is_valid:
+            self._send_json_response(403, error_msg, None, 403)
+            return
+
+        # 检查路径是否存在
+        if not os.path.exists(abs_path):
+            self._send_json_response(404, "路径不存在", None, 404)
+            return
+
+        # 确保搜索的是目录
+        if not os.path.isdir(abs_path):
+            self._send_json_response(400, "路径不是目录", None, 400)
+            return
+
+        # 执行搜索
+        results = []
+        search_count = 0
+
+        try:
+            for root, dirs, files in os.walk(abs_path):
+                for filename in files:
+                    # 检查结果数量限制
+                    if search_count >= limit:
+                        break
+
+                    filepath = os.path.join(root, filename)
+
+                    # 按文件名/通配符搜索
+                    if name_pattern and not fnmatch.fnmatch(filename, name_pattern):
+                        continue
+
+                    # 按扩展名搜索
+                    if extension:
+                        file_ext = os.path.splitext(filename)[1]
+                        if file_ext != f'.{extension}' and file_ext != extension:
+                            continue
+
+                    # 按内容搜索
+                    if content_pattern:
+                        content, _, error = EncodingDetector.read_file(filepath)
+                        if error:
+                            continue
+                        if not re.search(content_pattern, content, re.IGNORECASE | re.MULTILINE):
+                            continue
+
+                    # 添加结果
+                    results.append({
+                        'path': filepath,
+                        'relative_path': os.path.relpath(filepath, abs_path),
+                        'name': filename,
+                        'size': os.path.getsize(filepath)
+                    })
+                    search_count += 1
+
+                # 如果达到限制，停止搜索
+                if search_count >= limit:
+                    break
+
+        except Exception as e:
+            self._send_json_response(500, f"搜索失败: {str(e)}", None, 500)
+            return
+
+        # 返回成功响应
+        data = {
+            'path': path,
+            'abs_path': abs_path,
+            'count': len(results),
+            'results': results
+        }
+
+        self._send_json_response(0, "搜索成功", data, 200)
+
+    def _handle_list_request(self, query_string):
+        """处理目录列表请求"""
+        # 解析查询参数
+        params = parse_qs(query_string)
+        path = params.get('path', [''])[0]
+        recursive = params.get('recursive', ['false'])[0].lower() == 'true'
+        max_depth = int(params.get('max_depth', ['10'])[0])
+        pattern = params.get('pattern', [''])[0]
+
+        # 验证路径
+        is_valid, abs_path, error_msg = self._validate_and_get_path(path)
+        if not is_valid:
+            self._send_json_response(403, error_msg, None, 403)
+            return
+
+        # 检查路径是否存在
+        if not os.path.exists(abs_path):
+            self._send_json_response(404, "路径不存在", None, 404)
+            return
+
+        # 检查路径是否是目录
+        if not os.path.isdir(abs_path):
+            self._send_json_response(400, "路径不是目录", None, 400)
+            return
+
+        # 执行列表
+        results = []
+
+        try:
+            if recursive:
+                # 递归列表
+                for root, dirs, files in os.walk(abs_path):
+                    # 计算当前深度
+                    current_depth = root[len(abs_path):].count(os.sep)
+                    if current_depth > max_depth:
+                        # 跳过更深层的目录
+                        dirs.clear()
+                        continue
+
+                    # 处理目录
+                    for dirname in dirs:
+                        dirpath = os.path.join(root, dirname)
+                        if pattern and not fnmatch.fnmatch(dirname, pattern):
+                            continue
+
+                        stat = os.stat(dirpath)
+                        results.append({
+                            'name': dirname,
+                            'path': dirpath,
+                            'relative_path': os.path.relpath(dirpath, abs_path),
+                            'type': 'directory',
+                            'size': 0,
+                            'modified_time': datetime.fromtimestamp(stat.st_mtime).isoformat(),
+                            'depth': current_depth
+                        })
+
+                    # 处理文件
+                    for filename in files:
+                        filepath = os.path.join(root, filename)
+                        if pattern and not fnmatch.fnmatch(filename, pattern):
+                            continue
+
+                        stat = os.stat(filepath)
+                        results.append({
+                            'name': filename,
+                            'path': filepath,
+                            'relative_path': os.path.relpath(filepath, abs_path),
+                            'type': 'file',
+                            'size': stat.st_size,
+                            'modified_time': datetime.fromtimestamp(stat.st_mtime).isoformat(),
+                            'depth': current_depth
+                        })
+            else:
+                # 非递归列表
+                try:
+                    entries = os.listdir(abs_path)
+                except PermissionError:
+                    self._send_json_response(403, "无权限访问该目录", None, 403)
+                    return
+
+                for entry in entries:
+                    entry_path = os.path.join(abs_path, entry)
+                    if pattern and not fnmatch.fnmatch(entry, pattern):
+                        continue
+
+                    try:
+                        stat = os.stat(entry_path)
+                        is_dir = os.path.isdir(entry_path)
+
+                        results.append({
+                            'name': entry,
+                            'path': entry_path,
+                            'relative_path': entry,
+                            'type': 'directory' if is_dir else 'file',
+                            'size': 0 if is_dir else stat.st_size,
+                            'modified_time': datetime.fromtimestamp(stat.st_mtime).isoformat(),
+                            'depth': 0
+                        })
+                    except (PermissionError, OSError):
+                        # 跳过无权限的文件
+                        continue
+
+        except Exception as e:
+            self._send_json_response(500, f"列表获取失败: {str(e)}", None, 500)
+            return
+
+        # 返回成功响应
+        data = {
+            'path': path,
+            'abs_path': abs_path,
+            'count': len(results),
+            'results': results
+        }
+
+        self._send_json_response(0, "列表获取成功", data, 200)
+
+    def _handle_delete_request(self, body):
+        """处理文件删除请求"""
+        try:
+            # 解析JSON请求体
+            data = json.loads(body)
+            path = data.get('path', '')
+            backup = data.get('backup', True)
+        except json.JSONDecodeError:
+            self._send_json_response(400, "无效的JSON格式", None, 400)
+            return
+
+        # 验证路径
+        is_valid, abs_path, error_msg = self._validate_and_get_path(path)
+        if not is_valid:
+            self._send_json_response(403, error_msg, None, 403)
+            return
+
+        # 检查路径是否存在
+        if not os.path.exists(abs_path):
+            self._send_json_response(404, "文件不存在", None, 404)
+            return
+
+        # 检查路径是否是目录
+        if os.path.isdir(abs_path):
+            self._send_json_response(400, "不允许删除目录", None, 400)
+            return
+
+        # 备份原文件
+        backup_path = None
+        if backup:
+            backup_success, backup_path, backup_error = self.backup_manager.backup_file(abs_path)
+            if not backup_success:
+                self._send_json_response(500, f"文件备份失败: {backup_error}", None, 500)
+                return
+
+        # 删除文件
+        try:
+            os.remove(abs_path)
+        except PermissionError:
+            self._send_json_response(403, "无权限删除文件", None, 403)
+            return
+        except Exception as e:
+            self._send_json_response(500, f"文件删除失败: {str(e)}", None, 500)
+            return
+
+        # 返回成功响应
+        data = {
+            'path': path,
+            'abs_path': abs_path,
+            'deleted': True
+        }
+
+        if backup_path:
+            data['backup_path'] = backup_path
+
+        self._send_json_response(0, "文件删除成功", data, 200)
+
+    def _handle_info_request(self, query_string):
+        """处理文件信息查询请求"""
+        # 解析查询参数
+        params = parse_qs(query_string)
+        path = params.get('path', [''])[0]
+
+        # 验证路径
+        is_valid, abs_path, error_msg = self._validate_and_get_path(path)
+        if not is_valid:
+            self._send_json_response(403, error_msg, None, 403)
+            return
+
+        # 检查路径是否存在
+        if not os.path.exists(abs_path):
+            self._send_json_response(404, "路径不存在", None, 404)
+            return
+
+        # 获取文件/目录信息
+        try:
+            stat = os.stat(abs_path)
+            is_dir = os.path.isdir(abs_path)
+            is_file = os.path.isfile(abs_path)
+
+            # 获取文件名和扩展名
+            filename = os.path.basename(abs_path)
+            extension = os.path.splitext(filename)[1]
+
+            data = {
+                'path': path,
+                'abs_path': abs_path,
+                'name': filename,
+                'type': 'directory' if is_dir else 'file',
+                'extension': extension if not is_dir else '',
+                'size': 0 if is_dir else stat.st_size,
+                'created_time': datetime.fromtimestamp(stat.st_ctime).isoformat(),
+                'modified_time': datetime.fromtimestamp(stat.st_mtime).isoformat(),
+                'accessed_time': datetime.fromtimestamp(stat.st_atime).isoformat()
+            }
+
+            self._send_json_response(0, "信息获取成功", data, 200)
+
+        except PermissionError:
+            self._send_json_response(403, "无权限访问该路径", None, 403)
+        except Exception as e:
+            self._send_json_response(500, f"信息获取失败: {str(e)}", None, 500)
+
 
 # ==================== 主程序 ====================
 
@@ -951,6 +1264,18 @@ def main():
         print("  (未配置白名单目录，请在config.ini中配置)")
 
     print(f"\n限流设置: 每IP每分钟最多{rate_limit}次请求")
+
+    # 打印可用API端点
+    print(f"\n可用API端点:")
+    print(f"  - GET  /read        - 读取文件")
+    print(f"  - POST /write       - 写入文件")
+    print(f"  - POST /mkdir       - 创建目录")
+    print(f"  - GET  /search      - 搜索文件")
+    print(f"  - GET  /list        - 列出目录")
+    print(f"  - POST /delete      - 删除文件")
+    print(f"  - GET  /info        - 查询文件信息")
+    print(f"  - GET  /health      - 健康检查")
+
     print("="*60)
     print("按 Ctrl+C 停止服务\n")
 

@@ -4,7 +4,12 @@
       "Bash(openspec status:*)",
       "Bash(openspec instructions apply:*)",
       "Bash(python:*)",
-      "Bash(openspec list:*)"
+      "Bash(openspec list:*)",
+      "Bash(openspec new:*)",
+      "Bash(openspec instructions proposal:*)",
+      "Bash(openspec instructions design:*)",
+      "Bash(openspec instructions:*)",
+      "Bash(test:*)"
     ]
   }
 }
