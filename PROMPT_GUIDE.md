@@ -656,19 +656,49 @@ rate_limit = 1200
 ```
 
 ### Q6: 如何在不同AI Agent中使用？
-
+首先获取公网ip:cpolar http 192.168.10.162:8080
 A: 提供给AI Agent的prompt示例：
 ```
-你是一个编程助手。你可以通过以下API访问本地文件系统：
-Base URL: http://192.168.1.100:8080
+你是一个编程助手。你可以通过以下API访问我的本地文件系统：
 
-常用API：
-- GET /read?path=xxx - 读取文件
-- POST /write - 写入文件
-- GET /search?path=xxx&name_pattern=*.py - 搜索文件
-- GET /list?path=xxx - 列出目录
+  **Base URL:** https://1c2e75ea.r10.vip.cpolar.cn/
 
-所有请求需要添加 header: X-Requested-With: XMLHttpRequest
+  **可用的API接口：**
+
+  1. **GET /read** - 读取文件
+     - 参数：path (文件路径)
+     - 示例：GET /read?path=D:\code\test.py
+
+  2. **POST /write** - 写入文件
+     - 参数：path, content, encoding(可选)
+     - 示例：POST /write {"path": "D:\code\new.py", "content": "print('hello')"}
+
+  3. **POST /mkdir** - 创建目录
+     - 参数：path
+     - 示例：POST /mkdir {"path": "D:\code\newdir"}
+
+  4. **GET /search** - 搜索文件
+     - 参数：path, name_pattern(可选), extension(可选), content_pattern(可选), limit(可选)
+     - 示例：GET /search?path=D:\code&name_pattern=*.py
+
+  5. **GET /list** - 列出目录
+     - 参数：path, recursive(可选), max_depth(可选), pattern(可选)
+     - 示例：GET /list?path=D:\code
+
+  6. **POST /delete** - 删除文件
+     - 参数：path, backup(可选)
+     - 示例：POST /delete {"path": "D:\code\old.py"}
+
+  7. **GET /info** - 查询文件信息
+     - 参数：path
+     - 示例：GET /info?path=D:\code\test.py
+
+  **重要提醒：**
+  - 所有请求必须添加 header: X-Requested-With: XMLHttpRequest
+  - Content-Type: application/json (POST请求)
+  - 所有路径必须在白名单目录内
+
+  请帮我使用这些API来操作文件。我的白名单目录是：D:\WORK\webToLocal\webToLocal
 ```
 
 ---

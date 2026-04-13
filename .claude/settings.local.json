@@ -9,7 +9,9 @@
       "Bash(openspec instructions proposal:*)",
       "Bash(openspec instructions design:*)",
       "Bash(openspec instructions:*)",
-      "Bash(test:*)"
+      "Bash(test:*)",
+      "Bash(ipconfig:*)",
+      "Bash(findstr:*)"
     ]
   }
 }
